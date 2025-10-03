@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vocab Starship: Chinese Space Shooter</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Orbitron:wght@400;700&family=Noto+Sans+SC:wght@700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; 
+            color: #e5e7eb;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        /* Canvas Container & Styling */
+        #gameCanvas {
+            background-color: #000000;
+            border: 3px solid #34d399; /* Neon green border */
+            box-shadow: 0 0 20px rgba(52, 211, 153, 0.5);
+            display: block;
+            width: 100%;
+            max-width: 600px;
+            height: 400px; /* Base height, adjusted in JS */
+        }
+
+        .game-ui-panel {
+            font-family: 'Orbitron', sans-serif;
+            background-color: #1a202c; 
+            border: 2px solid #2d3748;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Character Buttons */
+        .char-button {
+            font-family: 'Orbitron', sans-serif;
+            transition: all 0.1s;
+            background: linear-gradient(145deg, #10b981, #059669); /* Green gradient */
+            border: 2px solid #6ee7b7;
+            color: #fff;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+            font-weight: 700;
+            font-size: 0.9rem;
+            height: 60px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            line-height: 1.2;
+            text-align: center;
+        }
+        .char-button:hover:not(:disabled) {
+            transform: translateY(-1px);
+            background: linear-gradient(145deg, #059669, #047857);
+            box-shadow: 0 4px 10px rgba(52, 211, 153, 0.5);
+        }
+        .char-button:active:not(:disabled) {
+            transform: translateY(0);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+        }
+        .char-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: #2d3748;
+            border-color: #4a5568;
+            color: #a0aec0;
+        }
+
+        .correct-answer-flash {
+            animation: flashGreen 0.2s ease-out;
+        }
+        @keyframes flashGreen {
+            0% { background-color: #2d3748; }
+            50% { background-color: #10b981; }
+            100% { background-color: #2d3748; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-10">
+
+    <div class="flex flex-col max-w-2xl w-full gap-6">
+        <!-- Game Title -->
+        <h1 class="text-4xl font-extrabold text-green-400 text-center uppercase tracking-widest">
+            Vocab Starship
+        </h1>
+        <p class="text-lg text-gray-400 text-center">Chinese Space Defense Mission</p>
+
+        <!-- Game Canvas -->
+        <canvas id="gameCanvas" width="600" height="600"></canvas>
+
+        <!-- Game UI Panel -->
+        <div class="game-ui-panel p-4 md:p-6 rounded-lg">
+            <div class="flex justify-between items-center text-lg mb-4 border-b pb-3 border-gray-700">
+                <span class="text-gray-300">Score: <span id="scoreDisplay" class="text-yellow-400 font-bold">0</span></span>
+                <span class="text-gray-300">Lives: <span id="livesDisplay" class="text-red-500 font-bold">3</span></span>
+                <span class="text-gray-300">Level: <span id="levelDisplay" class="text-blue-400 font-bold">1</span></span>
+            </div>
+            
+            <h2 class="text-xl font-bold text-white mb-3">Target Pinyin / Meaning:</h2>
+
+            <!-- Character Buttons (User Input) -->
+            <div id="charButtons" class="grid grid-cols-4 gap-3">
+                <!-- Buttons injected here -->
+            </div>
+        </div>
+
+        <!-- Start/Instructions Panel -->
+        <div class="game-ui-panel p-4 rounded-lg text-center">
+            <button id="startButton" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition duration-200 text-lg uppercase tracking-wider">
+                Launch Starship!
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameOverModal" class="fixed inset-0 flex items-center justify-center hidden z-50 bg-black bg-opacity-80 backdrop-blur-sm">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-2xl text-center max-w-sm w-full border-t-8 border-red-600">
+            <p class="text-4xl font-extrabold text-red-500 mb-4 uppercase">System Failure</p>
+            <p class="text-xl text-white mb-6">Final Score: <span id="finalScore" class="text-yellow-400 font-bold">0</span></p>
+            <button id="restartButton" class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition duration-200 uppercase">
+                Restart Mission
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Use Noto Sans SC for clear Chinese characters on canvas
+        const CHINESE_FONT = 'Noto Sans SC';
+
+        // --- Vocabulary Database ---
+        const VOCABULARY = [
+            { char: '爱', pinyin: 'ài', meaning: 'Love' },
+            { char: '吃', pinyin: 'chī', meaning: 'Eat' },
+            { char: '水', pinyin: 'shuǐ', meaning: 'Water' },
+            { char: '火', pinyin: 'huǒ', meaning: 'Fire' },
+            { char: '学', pinyin: 'xué', meaning: 'Study / Learn' },
+            { char: '看', pinyin: 'kàn', meaning: 'Look / Watch' },
+            { char: '去', pinyin: 'qù', meaning: 'Go' },
+            { char: '来', pinyin: 'lái', meaning: 'Come' },
+            { char: '家', pinyin: 'jiā', meaning: 'Home / Family' },
+            { char: '电', pinyin: 'diàn', meaning: 'Electricity / Electric' },
+            { char: '月', pinyin: 'yuè', meaning: 'Moon / Month' },
+            { char: '星', pinyin: 'xīng', meaning: 'Star' },
+            { char: '人', pinyin: 'rén', meaning: 'Person / People' },
+            { char: '大', pinyin: 'dà', meaning: 'Big / Large' },
+            { char: '小', pinyin: 'xiǎo', meaning: 'Small / Little' },
+        ];
+
+        // --- Game Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Dynamic resizing for responsiveness
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const containerWidth = container.clientWidth;
+            // Maintain a 1:1 aspect ratio in code for consistent physics, but visually cap width
+            canvas.width = 600; 
+            canvas.height = 600; 
+            canvas.style.height = `${containerWidth}px`; // Visually adapt height to match container width
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- Game State Variables ---
+        let game = {
+            isRunning: false,
+            score: 0,
+            lives: 3,
+            level: 1,
+            player: null,
+            asteroids: [],
+            bullets: [],
+            keys: {},
+            lastAsteroidTime: 0,
+            asteroidInterval: 2000, // INCREASED: Starts much slower (2 seconds)
+            targetAsteroid: null, 
+            answerOptions: [],
+            answerKeys: ['1', '2', '3', '4'],
+            isLaserFiring: false,
+            laserTarget: null,
+            laserDuration: 150, // ms
+            laserStartTime: 0,
+        };
+
+        // --- DOM Elements ---
+        const scoreDisplayEl = document.getElementById('scoreDisplay');
+        const livesDisplayEl = document.getElementById('livesDisplay');
+        const levelDisplayEl = document.getElementById('levelDisplay');
+        const charButtonsEl = document.getElementById('charButtons');
+        const startButtonEl = document.getElementById('startButton');
+        const gameOverModalEl = document.getElementById('gameOverModal');
+        const finalScoreEl = document.getElementById('finalScore');
+        const restartButtonEl = document.getElementById('restartButton');
+
+        // --- Game Entities ---
+
+        /** Player Starship */
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 50;
+                this.height = 50;
+                this.speed = 5;
+            }
+
+            draw() {
+                // Ship Body (Triangle)
+                ctx.fillStyle = '#6366f1'; // Indigo
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y - this.height / 2); // Top point
+                ctx.lineTo(this.x - this.width / 2, this.y + this.height / 2); // Bottom left
+                ctx.lineTo(this.x + this.width / 2, this.y + this.height / 2); // Bottom right
+                ctx.closePath();
+                ctx.fill();
+
+                // Thruster (Flame)
+                ctx.fillStyle = '#fde047'; // Yellow
+                ctx.fillRect(this.x - 10, this.y + this.height / 2 - 5, 20, 10);
+            }
+
+            update() {
+                if (game.keys['ArrowLeft'] || game.keys['a']) {
+                    this.x = Math.max(this.x - this.speed, this.width / 2);
+                }
+                if (game.keys['ArrowRight'] || game.keys['d']) {
+                    this.x = Math.min(this.x + this.speed, canvas.width - this.width / 2);
+                }
+            }
+        }
+
+        /** Asteroid (Chinese Character) */
+        class Asteroid {
+            constructor(vocab) {
+                this.vocab = vocab;
+                this.radius = 30;
+                this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+                this.y = -this.radius;
+                // SLOWER SPEED: Reduced base speed (0.8 instead of 1) and slower level scaling (0.2 instead of 0.5)
+                this.speed = game.level * 0.2 + 0.8; 
+                this.isTarget = false;
+            }
+
+            draw() {
+                // Asteroid Body (Gray/Red Rock)
+                ctx.fillStyle = this.isTarget ? '#ef4444' : '#6b7280'; // Red if targeted
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#4b5563';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Chinese Character
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `bold 24px ${CHINESE_FONT}`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.vocab.char, this.x, this.y);
+            }
+
+            update() {
+                this.y += this.speed;
+            }
+
+            // Simple boundary check (for collision with the ground)
+            isOffScreen() {
+                return this.y > canvas.height + this.radius;
+            }
+        }
+
+        /** Laser Bullet (Simple line for the effect) */
+        class Laser {
+            constructor(startX, startY, endX, endY) {
+                this.startX = startX;
+                this.startY = startY;
+                this.endX = endX;
+                this.endY = endY;
+                this.color = '#34d399'; // Neon Green
+                this.width = 5;
+            }
+
+            draw() {
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = this.width;
+                ctx.beginPath();
+                ctx.moveTo(this.startX, this.startY);
+                ctx.lineTo(this.endX, this.endY);
+                ctx.stroke();
+
+                // Add a glow effect
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+                ctx.stroke();
+                ctx.shadowBlur = 0; // Reset blur
+            }
+        }
+
+        // --- Game Logic ---
+
+        /** Generates an array of 4 unique answer options, one being the correct answer. */
+        function generateAnswerOptions(correctVocab) {
+            const options = [];
+            
+            // The correct option is always the full object
+            const correctOption = {
+                type: 'correct',
+                display: `${correctVocab.pinyin} / ${correctVocab.meaning}`,
+                ...correctVocab
+            };
+            options.push(correctOption);
+
+            // Generate distractors using other random vocab items
+            let distractorPool = VOCABULARY.filter(v => v.char !== correctVocab.char);
+            
+            while (options.length < 4) {
+                if (distractorPool.length === 0) break; 
+
+                const randomIndex = Math.floor(Math.random() * distractorPool.length);
+                const distractor = distractorPool.splice(randomIndex, 1)[0];
+                
+                options.push({
+                    type: 'distractor',
+                    display: `${distractor.pinyin} / ${distractor.meaning}`,
+                    ...distractor
+                });
+            }
+
+            // Shuffle options and assign keys 1-4
+            for (let i = options.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [options[i], options[j]] = [options[j], options[i]];
+            }
+
+            // Assign the final key indexes
+            return options.slice(0, 4).map((option, index) => ({
+                ...option,
+                keyIndex: index 
+            }));
+        }
+
+        /** Sets the target asteroid and updates the button choices */
+        function setTarget() {
+            // Find the closest asteroid near the bottom, or just a random one if none are close.
+            // For simplicity, let's just use the first asteroid created.
+            if (game.asteroids.length > 0) {
+                game.targetAsteroid = game.asteroids[0];
+                game.targetAsteroid.isTarget = true;
+                
+                game.answerOptions = generateAnswerOptions(game.targetAsteroid.vocab);
+                updateAnswerButtons();
+            } else {
+                game.targetAsteroid = null;
+                game.answerOptions = [];
+                updateAnswerButtons();
+            }
+        }
+
+        /** Updates the HTML buttons with the current answer options */
+        function updateAnswerButtons() {
+            charButtonsEl.innerHTML = game.answerOptions.map((option, index) => {
+                const isCorrect = option.type === 'correct';
+                // Check if the game is running to enable buttons
+                const isDisabled = !game.isRunning || !game.targetAsteroid; 
+                
+                return `
+                    <button
+                        data-index="${index}"
+                        data-correct="${isCorrect}"
+                        class="char-button py-1 rounded-lg transition duration-100 ${isDisabled ? 'opacity-50' : ''}"
+                        ${isDisabled ? 'disabled' : ''}
+                    >
+                        <span class="text-xs text-blue-300 font-normal">Key ${game.answerKeys[index]}</span>
+                        <span class="text-sm font-bold">${option.display}</span>
+                    </button>
+                `;
+            }).join('');
+            
+            // Re-attach button click listeners (needed since innerHTML replaces everything)
+            charButtonsEl.querySelectorAll('button').forEach(button => {
+                button.addEventListener('click', () => {
+                    handleAnswer(parseInt(button.dataset.index));
+                });
+            });
+        }
+        
+        /** Handles player key press or button click */
+        function handleAnswer(index) {
+            if (!game.isRunning || !game.targetAsteroid || index === undefined) return;
+            
+            const selectedOption = game.answerOptions.find(opt => opt.keyIndex === index);
+            
+            if (selectedOption && selectedOption.type === 'correct') {
+                // Correct Answer: Fire laser, gain score
+                game.score += 100 * game.level;
+                
+                // Visual feedback (flash button)
+                const correctButton = charButtonsEl.querySelector(`[data-index="${index}"]`);
+                if (correctButton) {
+                    correctButton.classList.add('correct-answer-flash');
+                    setTimeout(() => correctButton.classList.remove('correct-answer-flash'), 200);
+                }
+                
+                // Initiate laser sequence
+                game.isLaserFiring = true;
+                game.laserStartTime = Date.now();
+                game.laserTarget = game.targetAsteroid;
+                
+                // Explosion happens visually during the laser fire, then we remove the asteroid
+                setTimeout(() => {
+                    removeAsteroid(game.targetAsteroid);
+                    game.isLaserFiring = false;
+                    game.laserTarget = null;
+                }, game.laserDuration); 
+
+                // Immediately set the next target
+                // Clear current target to prevent double-firing
+                game.targetAsteroid.isTarget = false; 
+                game.targetAsteroid = null;
+                setTarget();
+
+            } else {
+                // Incorrect Answer: Lose a life, flash red, shake ship
+                game.lives = Math.max(0, game.lives - 1);
+                
+                // Visual feedback (shake)
+                canvas.classList.add('animate-shake');
+                setTimeout(() => canvas.classList.remove('animate-shake'), 500);
+                
+                if (game.lives <= 0) {
+                    endGame();
+                }
+            }
+            updateUI();
+        }
+        
+        /** Removes an asteroid from the game and resets target if it was the one removed */
+        function removeAsteroid(asteroidToRemove) {
+            const index = game.asteroids.indexOf(asteroidToRemove);
+            if (index > -1) {
+                game.asteroids.splice(index, 1);
+            }
+            
+            if (game.targetAsteroid === asteroidToRemove) {
+                game.targetAsteroid = null;
+                setTarget(); // Set a new target immediately
+            }
+            
+            // Slower leveling: require more score and use slower interval increase
+            if (game.score > game.level * 1500) { 
+                game.level++;
+                // New slower interval: starts at 2000ms, decreases slower, minimum interval is 500ms
+                game.asteroidInterval = Math.max(500, 2000 - game.level * 200); 
+            }
+        }
+
+        // --- Game Loop and Rendering ---
+
+        function update() {
+            if (!game.isRunning) return;
+
+            // 1. Player Update
+            game.player.update();
+
+            // 2. Asteroid Spawning
+            const now = Date.now();
+            if (now - game.lastAsteroidTime > game.asteroidInterval) {
+                game.asteroids.push(new Asteroid(VOCABULARY[Math.floor(Math.random() * VOCABULARY.length)]));
+                game.lastAsteroidTime = now;
+                
+                // If there is no target, set the new asteroid as the target
+                if (!game.targetAsteroid) {
+                    setTarget();
+                }
+            }
+
+            // 3. Asteroid Update and Collision Check (Ground)
+            for (let i = game.asteroids.length - 1; i >= 0; i--) {
+                const asteroid = game.asteroids[i];
+                asteroid.update();
+
+                if (asteroid.isOffScreen()) {
+                    // Asteroid hit the ground (planet/base) - Player loses a life
+                    game.lives = Math.max(0, game.lives - 1);
+                    updateUI();
+                    
+                    if (game.lives <= 0) {
+                        endGame();
+                        return;
+                    }
+                    
+                    // Remove the asteroid and set a new target
+                    removeAsteroid(asteroid); 
+                }
+            }
+
+            // 4. Check for target reset if the target was destroyed or missed
+            if (game.targetAsteroid && !game.asteroids.includes(game.targetAsteroid)) {
+                setTarget();
+            }
+
+            updateUI();
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = '#0d1117'; // Deep space black
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Stars
+            for (let i = 0; i < 50; i++) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${Math.random()})`;
+                ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 1, 1);
+            }
+            
+            // Draw Asteroids
+            game.asteroids.forEach(a => a.draw());
+
+            // Draw Player Ship
+            game.player.draw();
+
+            // Draw Laser (if firing)
+            if (game.isLaserFiring && game.laserTarget && Date.now() - game.laserStartTime < game.laserDuration) {
+                new Laser(
+                    game.player.x, 
+                    game.player.y - game.player.height / 2, 
+                    game.laserTarget.x, 
+                    game.laserTarget.y
+                ).draw();
+            }
+            
+            // Draw Game Text overlay when game is not running
+            if (!game.isRunning) {
+                 ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                 ctx.font = `bold 30px 'Orbitron', sans-serif`;
+                 ctx.textAlign = 'center';
+                 ctx.textBaseline = 'middle';
+                 ctx.fillText('LAUNCH STARSHIP TO START', canvas.width / 2, canvas.height / 2);
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- UI & Control Management ---
+
+        function updateUI() {
+            scoreDisplayEl.textContent = game.score;
+            livesDisplayEl.textContent = game.lives;
+            levelDisplayEl.textContent = game.level;
+        }
+
+        function startGame() {
+            if (game.isRunning) return;
+
+            // Reset state
+            game.score = 0;
+            game.lives = 3;
+            game.level = 1;
+            game.asteroids = [];
+            game.bullets = [];
+            game.lastAsteroidTime = 0;
+            // Ensure the slow interval is used on restart
+            game.asteroidInterval = 2000; 
+            game.isRunning = true;
+            game.targetAsteroid = null;
+            
+            // Initialize player
+            game.player = new Player(canvas.width / 2, canvas.height - 50);
+
+            // UI updates
+            gameOverModalEl.classList.add('hidden');
+            startButtonEl.textContent = 'Mission Active';
+            startButtonEl.disabled = true;
+
+            // Start the game loop if it's the first time
+            if (!gameLoop.hasStarted) {
+                gameLoop.hasStarted = true;
+                requestAnimationFrame(gameLoop);
+            }
+            
+            // Start by setting the first target
+            setTimeout(setTarget, 100); 
+            updateUI();
+            updateAnswerButtons();
+        }
+
+        function endGame() {
+            game.isRunning = false;
+            finalScoreEl.textContent = game.score;
+            gameOverModalEl.classList.remove('hidden');
+            startButtonEl.textContent = 'Launch Starship!';
+            startButtonEl.disabled = false;
+            
+            // Clear buttons to disable choices
+            game.answerOptions = [];
+            updateAnswerButtons();
+        }
+
+        // --- Event Listeners ---
+        startButtonEl.addEventListener('click', startGame);
+        restartButtonEl.addEventListener('click', startGame);
+
+        document.addEventListener('keydown', (e) => {
+            if (!game.isRunning) return;
+            
+            game.keys[e.key] = true;
+
+            // Handle answer keys (1, 2, 3, 4)
+            const index = game.answerKeys.indexOf(e.key);
+            if (index > -1) {
+                // Prevent hold-down firing
+                if (e.repeat) return; 
+                handleAnswer(index);
+                
+                // Visual feedback on the button
+                const btn = charButtonsEl.querySelector(`[data-index="${index}"]`);
+                if (btn) {
+                    btn.classList.add('ring-4', 'ring-green-300');
+                    setTimeout(() => btn.classList.remove('ring-4', 'ring-green-300'), 100);
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            game.keys[e.key] = false;
+        });
+        
+        // Initial setup on load
+        window.onload = () => {
+             initializeGame();
+        };
+
+        function initializeGame() {
+            game.player = new Player(canvas.width / 2, canvas.height - 50);
+            draw(); // Draw initial screen
+            updateAnswerButtons(); // Draw initial disabled buttons
+            updateUI();
+        }
+
+    </script>
+</body>
+</html>
